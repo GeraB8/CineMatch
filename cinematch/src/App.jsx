@@ -7,11 +7,13 @@ import { supabase } from "./lib/supabase";
 import AuthForm from "./components/AuthForm";
 import TitleCard from "./components/TitleCard";
 import MyLists from "./components/MyLists";
+import AdminTitles from "./components/AdminTitles";
 
 import {
   getLists,
   addTitleToList,
 } from "./lib/lists";
+import AdminUsers from "./components/AdminUsers";
 
 function shuffle(items) {
   const result = [...items];
@@ -29,19 +31,84 @@ export default function App() {
   const [session, setSession] = useState(null);
   const [authReady, setAuthReady] = useState(false);
 
+  const [recovering, setRecovering] = useState(
+    () =>
+      new URLSearchParams(
+        window.location.search
+      ).get("reset") === "1"
+  );
+
   useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange(
+      (event, nextSession) => {
         setSession(nextSession);
+
+        if (event === "PASSWORD_RECOVERY") {
+          setRecovering(true);
+        }
+
         setAuthReady(true);
       }
     );
 
-    return () => data.subscription.unsubscribe();
+    return () => subscription.unsubscribe();
   }, []);
 
+  function finishRecovery() {
+    const url = new URL(window.location.href);
+
+    url.searchParams.delete("reset");
+
+    window.history.replaceState(
+      {},
+      "",
+      url.pathname + url.search + url.hash
+    );
+
+    setRecovering(false);
+  }
+
   if (!authReady) {
-    return <p className="loading">Starting CineMatch...</p>;
+    return (
+      <p className="loading">
+        Зареждане на CineMatch...
+      </p>
+    );
+  }
+
+  if (recovering) {
+    return (
+      <main>
+        {session ? (
+          <AuthForm
+            recovery
+            onRecoveryComplete={finishRecovery}
+          />
+        ) : (
+          <>
+            <AuthForm
+              initialMode="forgot"
+              notice={
+                "Няма активна сесия за промяна на паролата. " +
+                "Поискай нова връзка за възстановяване."
+              }
+            />
+
+            <div className="auth-recovery-back">
+              <button
+                type="button"
+                className="secondary"
+                onClick={finishRecovery}
+              >
+                Към началната страница
+              </button>
+            </div>
+          </>
+        )}
+      </main>
+    );
   }
 
   return (
@@ -289,39 +356,79 @@ function CineMatch({ user }) {
   return (
     <>
       <header className="site-header">
+  <button
+    type="button"
+    className="brand"
+    disabled={busy}
+    onClick={() => navigate("home")}
+  >
+    CineMatch
+  </button>
+
+  <nav aria-label="Main navigation">
+    {role === "admin" && (
+      <>
         <button
-          className="brand"
-          onClick={() => navigate("home")}
+          type="button"
+          className="secondary"
           disabled={busy}
+          onClick={() => navigate("admin-users")}
         >
-          CineMatch
+          Потребители
         </button>
 
-        <nav aria-label="Main navigation">
-          <button
+        <button
+          type="button"
           className="secondary"
-          onClick={() => navigate("lists")}
-          >
-          Моите списъци ({lists.length})
-          </button>
+          disabled={busy}
+          onClick={() => navigate("admin")}
+        >
+          Администрация
+        </button>
+      </>
+    )}
 
-          {user ? (
-            <>
-              <button
-                className="secondary"
-                onClick={logOut}
-                disabled={busy}
-              >
-                Log out
-              </button>
-            </>
-          ) : (
-            <button onClick={() => navigate("login")}>
-              Log in
-            </button>
-          )}
-        </nav>
-      </header>
+    <button
+      type="button"
+      className="secondary"
+      disabled={busy}
+      onClick={() => navigate("library")}
+    >
+      Каталог
+    </button>
+
+    {user ? (
+      <>
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={() => navigate("lists")}
+        >
+          Моите списъци ({lists.length})
+        </button>
+
+        <button
+          type="button"
+          className="secondary"
+          disabled={busy}
+          onClick={logOut}
+        >
+          Изход
+        </button>
+      </>
+    ) : (
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => navigate("login")}
+      >
+        Вход
+      </button>
+    )}
+    
+  </nav>
+</header>
 
       <main>
       {error && (
@@ -447,6 +554,16 @@ function CineMatch({ user }) {
                     Generate My Matches
                   </button>
                 </form>
+                {isRegister && (
+  <button
+    type="button"
+    className="secondary auth-footer-button"
+    disabled={busy}
+    onClick={resendConfirmation}
+  >
+    Изпрати потвърждението отново
+  </button>
+)}
               </section>
             )}
 
@@ -580,9 +697,9 @@ function CineMatch({ user }) {
       ]);
 
       setSelectedListId(newList.id);
-    }}
+   }}
     onListDeleted={(deletedId) => {
-      setLists((current) =>
+       setLists((current) =>
         current.filter(
           (list) => list.id !== deletedId
         )
@@ -595,6 +712,80 @@ function CineMatch({ user }) {
       );
     }}
   />
+)}{screen === "admin" && (
+  role === null ? (
+    <p role="status">
+      Проверка на правата...
+    </p>
+  ) : role === "admin" ? (
+    <AdminTitles
+      titles={titles}
+      onCreated={(newTitle) => {
+        setTitles((current) =>
+          [...current, newTitle].sort(
+            (a, b) =>
+              a.title.localeCompare(b.title)
+          )
+        );
+      }}
+      onUpdated={(updatedTitle) => {
+        setTitles((current) =>
+          current
+            .map((title) =>
+              title.id === updatedTitle.id
+                ? updatedTitle
+                : title
+            )
+            .sort(
+              (a, b) =>
+                a.title.localeCompare(b.title)
+            )
+        );
+
+        setRecommendations((current) =>
+          current.map((title) =>
+            title.id === updatedTitle.id
+              ? updatedTitle
+              : title
+          )
+        );
+      }}
+      onDeleted={(deletedId) => {
+        setTitles((current) =>
+          current.filter(
+            (title) => title.id !== deletedId
+          )
+        );
+
+        setRecommendations((current) =>
+          current.filter(
+            (title) => title.id !== deletedId
+          )
+        );
+
+        setCurrentIndex(0);
+      }}
+    />
+  ) : (
+    <p role="alert">
+      Нямаш достъп до администрацията.
+    </p>
+  )
+)}
+{screen === "admin-users" && (
+  role === null ? (
+    <p role="status">
+      Проверка на правата...
+    </p>
+  ) : role === "admin" && user ? (
+    <AdminUsers
+      currentUserId={user.id}
+    />
+  ) : (
+    <p role="alert">
+      Нямаш достъп до управлението на потребители.
+    </p>
+  )
 )}
           </>
         )}

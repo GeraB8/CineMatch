@@ -182,3 +182,8 @@
     border-right-color: var(--border);
   }
 }
+.nav-greeting {
+  align-self: center;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
